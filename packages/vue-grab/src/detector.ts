@@ -3,11 +3,64 @@
  * Extracts Vue component information from DOM elements
  */
 
-import type { VueComponentInfo, VueComponentTree } from './types';
+import type { VueComponentInfo, VueComponentTree, DetectionStrategy, DetectionCapabilities } from './types';
 
 // Vue 3 internal property keys
 const VUE_COMPONENT_KEY = '__vueParentComponent';
 const VUE_INSTANCE_KEY = '__vue__';
+
+// 현재 감지 전략 캐시
+let cachedStrategy: DetectionStrategy | null = null;
+
+/**
+ * Detect the best available detection strategy
+ */
+function detectStrategy(): DetectionStrategy {
+  // 캐시된 결과 반환 (페이지 로드 후 변경되지 않음)
+  if (cachedStrategy) return cachedStrategy;
+
+  // 1. Vue 내부 속성 확인 (개발 모드에서만 사용 가능)
+  const testElement = document.body?.firstElementChild as HTMLElement | null;
+  if (testElement && (testElement as unknown as Record<string, unknown>)[VUE_COMPONENT_KEY]) {
+    cachedStrategy = 'vue-internal';
+    return cachedStrategy;
+  }
+
+  // 2. Vue DevTools hook 확인
+  if (window.__VUE_DEVTOOLS_GLOBAL_HOOK__?.apps?.size) {
+    cachedStrategy = 'devtools-hook';
+    return cachedStrategy;
+  }
+
+  // 3. Vue scoped style data-v-* 속성 확인 (기본 정보만)
+  if (document.querySelector('[data-v-]')) {
+    cachedStrategy = 'data-attributes';
+    return cachedStrategy;
+  }
+
+  cachedStrategy = 'none';
+  return cachedStrategy;
+}
+
+/**
+ * Get detection capabilities based on current strategy
+ */
+export function getDetectionCapabilities(): DetectionCapabilities {
+  const strategy = detectStrategy();
+  return {
+    strategy,
+    hasComponentInfo: strategy === 'vue-internal' || strategy === 'devtools-hook',
+    hasFileInfo: strategy === 'vue-internal',
+    hasProps: strategy === 'vue-internal',
+  };
+}
+
+/**
+ * Reset cached strategy (useful for testing)
+ */
+export function resetDetectionCache(): void {
+  cachedStrategy = null;
+}
 
 interface VueInternalInstance {
   type: {
@@ -194,10 +247,15 @@ export function getComponentTree(element: HTMLElement): VueComponentTree | null 
  * Check if Vue is detected on the page
  */
 export function isVueDetected(): boolean {
-  return !!(
-    window.__VUE__ ||
-    window.__VUE_DEVTOOLS_GLOBAL_HOOK__?.apps?.size
-  );
+  const strategy = detectStrategy();
+  return strategy !== 'none';
+}
+
+/**
+ * Get current detection strategy
+ */
+export function getCurrentStrategy(): DetectionStrategy {
+  return detectStrategy();
 }
 
 /**

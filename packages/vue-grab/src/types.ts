@@ -3,6 +3,29 @@
  * Type definitions for the vue-grab library
  */
 
+/**
+ * Detection strategy for Vue component identification
+ * - 'vue-internal': Uses Vue's __vueParentComponent (dev mode only, full info)
+ * - 'devtools-hook': Uses Vue DevTools global hook (if extension installed)
+ * - 'data-attributes': Uses Vue's scoped style data-v-* attributes (basic info)
+ * - 'none': No Vue detected
+ */
+export type DetectionStrategy = 'vue-internal' | 'devtools-hook' | 'data-attributes' | 'none';
+
+/**
+ * Capabilities available based on current detection strategy
+ */
+export interface DetectionCapabilities {
+  /** Current detection strategy in use */
+  strategy: DetectionStrategy;
+  /** Whether component names can be detected */
+  hasComponentInfo: boolean;
+  /** Whether file paths are available */
+  hasFileInfo: boolean;
+  /** Whether component props can be extracted */
+  hasProps: boolean;
+}
+
 export interface VueComponentInfo {
   /** Component display name */
   name: string;

@@ -40,15 +40,40 @@ const defaultOptions: VueGrabOptions = {
 };
 
 /**
+ * Validate user options and warn on invalid values
+ */
+function validateOptions(userOptions: VueGrabOptions): VueGrabOptions {
+  const validated = { ...userOptions };
+
+  // activationKey 검증
+  const validKeys = ['c', 'g', 'x'];
+  if (validated.activationKey && !validKeys.includes(validated.activationKey)) {
+    console.warn(`[vue-grab] Invalid activationKey "${validated.activationKey}". Using "c".`);
+    validated.activationKey = 'c';
+  }
+
+  // theme.hue 검증 (0-360 범위)
+  if (validated.theme?.hue !== undefined) {
+    if (typeof validated.theme.hue !== 'number' || validated.theme.hue < 0 || validated.theme.hue > 360) {
+      console.warn(`[vue-grab] Invalid hue "${validated.theme.hue}". Must be 0-360. Using 150.`);
+      validated.theme.hue = 150;
+    }
+  }
+
+  return validated;
+}
+
+/**
  * Initialize Vue Grab
  */
 export function init(userOptions: VueGrabOptions = {}): VueGrabAPI {
+  const validatedUserOptions = validateOptions(userOptions);
   const options: VueGrabOptions = {
     ...defaultOptions,
-    ...userOptions,
+    ...validatedUserOptions,
     theme: {
       ...defaultOptions.theme,
-      ...userOptions.theme,
+      ...validatedUserOptions.theme,
     },
   };
 
@@ -61,6 +86,9 @@ export function init(userOptions: VueGrabOptions = {}): VueGrabAPI {
 
   // Track key state
   let isKeyPressed = false;
+
+  // RAF for debouncing mousemove
+  let rafId: number | null = null;
 
   // Event handlers
   const handleKeyDown = (e: KeyboardEvent) => {
@@ -86,23 +114,27 @@ export function init(userOptions: VueGrabOptions = {}): VueGrabAPI {
   const handleMouseMove = (e: MouseEvent) => {
     if (!state.isActive) return;
 
-    const target = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement;
-    
-    if (!target || target === state.hoveredElement) return;
-    
-    // Ignore our own overlay elements
-    if (target.id?.startsWith('vue-grab')) return;
+    // RAF 디바운싱으로 60fps 성능 보장
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      const target = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement;
 
-    state.hoveredElement = target;
-    
-    const componentTree = getComponentTree(target);
-    showOverlay(target, componentTree, options.theme);
-    
-    if (options.theme?.crosshair?.enabled !== false) {
-      updateCrosshair(e.clientX, e.clientY, true);
-    }
+      if (!target || target === state.hoveredElement) return;
 
-    options.onStateChange?.(state);
+      // Ignore our own overlay elements
+      if (target.id?.startsWith('vue-grab')) return;
+
+      state.hoveredElement = target;
+
+      const componentTree = getComponentTree(target);
+      showOverlay(target, componentTree, options.theme);
+
+      if (options.theme?.crosshair?.enabled !== false) {
+        updateCrosshair(e.clientX, e.clientY, true);
+      }
+
+      options.onStateChange?.(state);
+    });
   };
 
   const handleClick = async (e: MouseEvent) => {
@@ -191,9 +223,15 @@ export function init(userOptions: VueGrabOptions = {}): VueGrabAPI {
   };
 
   const destroy = () => {
+    // RAF 정리
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+
     deactivate();
     destroyOverlay();
-    
+
     document.removeEventListener('keydown', handleKeyDown);
     document.removeEventListener('keyup', handleKeyUp);
     document.removeEventListener('mousemove', handleMouseMove);
